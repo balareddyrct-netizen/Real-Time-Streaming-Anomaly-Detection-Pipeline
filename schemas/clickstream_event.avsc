@@ -1,0 +1,102 @@
+{
+  "type": "record",
+  "name": "ClickstreamEvent",
+  "namespace": "com.pipeline.clickstream",
+  "doc": "Represents a user interaction event in an e-commerce clickstream.",
+  "fields": [
+    {
+      "name": "event_id",
+      "type": "string",
+      "doc": "Unique identifier for this event (UUID v4)"
+    },
+    {
+      "name": "user_id",
+      "type": "string",
+      "doc": "Unique identifier for the user"
+    },
+    {
+      "name": "session_id",
+      "type": "string",
+      "doc": "Unique identifier for the user's browsing session"
+    },
+    {
+      "name": "event_type",
+      "type": {
+        "type": "enum",
+        "name": "ClickstreamEventType",
+        "symbols": [
+          "PAGE_VIEW",
+          "ADD_TO_CART",
+          "REMOVE_FROM_CART",
+          "CHECKOUT",
+          "PURCHASE",
+          "SEARCH",
+          "LOGIN",
+          "LOGOUT"
+        ]
+      },
+      "doc": "Type of user interaction"
+    },
+    {
+      "name": "page_url",
+      "type": "string",
+      "doc": "URL of the page where the event occurred"
+    },
+    {
+      "name": "product_id",
+      "type": ["null", "string"],
+      "default": null,
+      "doc": "Product ID if event involves a product"
+    },
+    {
+      "name": "product_price",
+      "type": ["null", "double"],
+      "default": null,
+      "doc": "Product price if applicable"
+    },
+    {
+      "name": "search_query",
+      "type": ["null", "string"],
+      "default": null,
+      "doc": "Search query text for SEARCH events"
+    },
+    {
+      "name": "timestamp",
+      "type": {
+        "type": "long",
+        "logicalType": "timestamp-millis"
+      },
+      "doc": "Event timestamp in milliseconds since epoch (event time)"
+    },
+    {
+      "name": "user_agent",
+      "type": "string",
+      "doc": "Browser user agent string"
+    },
+    {
+      "name": "ip_address",
+      "type": "string",
+      "doc": "Client IP address"
+    },
+    {
+      "name": "geo_country",
+      "type": "string",
+      "doc": "ISO 3166-1 alpha-2 country code"
+    },
+    {
+      "name": "device_type",
+      "type": {
+        "type": "enum",
+        "name": "DeviceType",
+        "symbols": ["DESKTOP", "MOBILE", "TABLET"]
+      },
+      "doc": "Type of device used"
+    },
+    {
+      "name": "referrer",
+      "type": ["null", "string"],
+      "default": null,
+      "doc": "HTTP referrer URL"
+    }
+  ]
+}

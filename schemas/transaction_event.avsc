@@ -1,0 +1,105 @@
+{
+  "type": "record",
+  "name": "TransactionEvent",
+  "namespace": "com.pipeline.transaction",
+  "doc": "Represents a financial transaction event for fraud detection.",
+  "fields": [
+    {
+      "name": "transaction_id",
+      "type": "string",
+      "doc": "Unique identifier for this transaction (UUID v4)"
+    },
+    {
+      "name": "user_id",
+      "type": "string",
+      "doc": "Unique identifier for the user"
+    },
+    {
+      "name": "amount",
+      "type": "double",
+      "doc": "Transaction amount in the specified currency"
+    },
+    {
+      "name": "currency",
+      "type": "string",
+      "doc": "ISO 4217 currency code (e.g., USD, EUR, GBP)"
+    },
+    {
+      "name": "merchant_id",
+      "type": "string",
+      "doc": "Unique identifier for the merchant"
+    },
+    {
+      "name": "merchant_name",
+      "type": "string",
+      "doc": "Display name of the merchant"
+    },
+    {
+      "name": "merchant_category",
+      "type": "string",
+      "doc": "Merchant Category Code description (e.g., Electronics, Groceries)"
+    },
+    {
+      "name": "card_type",
+      "type": {
+        "type": "enum",
+        "name": "CardType",
+        "symbols": ["VISA", "MASTERCARD", "AMEX", "DISCOVER"]
+      },
+      "doc": "Payment card network"
+    },
+    {
+      "name": "card_last_four",
+      "type": "string",
+      "doc": "Last four digits of the card number"
+    },
+    {
+      "name": "timestamp",
+      "type": {
+        "type": "long",
+        "logicalType": "timestamp-millis"
+      },
+      "doc": "Transaction timestamp in milliseconds since epoch (event time)"
+    },
+    {
+      "name": "ip_address",
+      "type": "string",
+      "doc": "Client IP address"
+    },
+    {
+      "name": "geo_country",
+      "type": "string",
+      "doc": "ISO 3166-1 alpha-2 country code"
+    },
+    {
+      "name": "geo_city",
+      "type": ["null", "string"],
+      "default": null,
+      "doc": "City name if available"
+    },
+    {
+      "name": "is_international",
+      "type": "boolean",
+      "doc": "Whether the transaction crosses national borders"
+    },
+    {
+      "name": "transaction_type",
+      "type": {
+        "type": "enum",
+        "name": "TransactionType",
+        "symbols": ["PURCHASE", "REFUND", "TRANSFER", "WITHDRAWAL"]
+      },
+      "doc": "Type of financial transaction"
+    },
+    {
+      "name": "status",
+      "type": {
+        "type": "enum",
+        "name": "TransactionStatus",
+        "symbols": ["PENDING", "COMPLETED", "FAILED", "REVERSED"]
+      },
+      "doc": "Current status of the transaction",
+      "default": "COMPLETED"
+    }
+  ]
+}

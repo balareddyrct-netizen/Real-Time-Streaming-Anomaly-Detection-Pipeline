@@ -1,0 +1,5 @@
+confluent-kafka[avro]==2.6.1
+pymongo==4.9.1
+minio==7.2.9
+pyarrow==17.0.0
+pandas==2.2.3

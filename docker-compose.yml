@@ -1,0 +1,262 @@
+# ============================================================
+# Real-Time Streaming & Anomaly Detection Pipeline
+# Docker Compose — Full Stack Orchestration
+# ============================================================
+
+services:
+
+  # ── Zookeeper ──────────────────────────────────────────────
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.6.0
+    container_name: pipeline-zookeeper
+    hostname: zookeeper
+    ports:
+      - "2181:2181"
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    volumes:
+      - zookeeper-data:/var/lib/zookeeper/data
+      - zookeeper-logs:/var/lib/zookeeper/log
+    healthcheck:
+      test: ["CMD", "echo", "ruok", "|", "nc", "localhost", "2181"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # ── Kafka Broker ───────────────────────────────────────────
+  kafka:
+    image: confluentinc/cp-kafka:7.6.0
+    container_name: pipeline-kafka
+    hostname: kafka
+    depends_on:
+      zookeeper:
+        condition: service_healthy
+    ports:
+      - "9092:9092"
+      - "9101:9101"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_JMX_PORT: 9101
+      KAFKA_JMX_HOSTNAME: localhost
+      KAFKA_LOG_RETENTION_HOURS: 24
+      KAFKA_LOG_RETENTION_BYTES: 1073741824
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "kafka:29092"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
+  # ── Schema Registry ────────────────────────────────────────
+  schema-registry:
+    image: confluentinc/cp-schema-registry:7.6.0
+    container_name: pipeline-schema-registry
+    hostname: schema-registry
+    depends_on:
+      kafka:
+        condition: service_healthy
+    ports:
+      - "8081:8081"
+    environment:
+      SCHEMA_REGISTRY_HOST_NAME: schema-registry
+      SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: kafka:29092
+      SCHEMA_REGISTRY_LISTENERS: http://0.0.0.0:8081
+      SCHEMA_REGISTRY_SCHEMA_COMPATIBILITY_LEVEL: BACKWARD
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8081/subjects"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
+
+  # ── MongoDB ────────────────────────────────────────────────
+  mongodb:
+    image: mongo:7.0
+    container_name: pipeline-mongodb
+    hostname: mongodb
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD}
+      MONGO_INITDB_DATABASE: pipeline
+    volumes:
+      - mongo-data:/data/db
+      - ./config/mongo-init.js:/docker-entrypoint-initdb.d/mongo-init.js:ro
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+
+  # ── MinIO (S3-Compatible Data Lake) ────────────────────────
+  minio:
+    image: minio/minio:latest
+    container_name: pipeline-minio
+    hostname: minio
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    command: server /data --console-address ":9001"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+  # ── MinIO Init (Bucket Creation) ───────────────────────────
+  minio-init:
+    image: minio/mc:latest
+    container_name: pipeline-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 $${MINIO_ROOT_USER} $${MINIO_ROOT_PASSWORD};
+      mc mb local/data-lake --ignore-existing;
+      mc anonymous set download local/data-lake;
+      echo 'MinIO initialization complete.';
+      exit 0;
+      "
+
+  # ── Data Generator ─────────────────────────────────────────
+  generator:
+    build:
+      context: ./generator
+      dockerfile: Dockerfile
+    container_name: pipeline-generator
+    hostname: generator
+    depends_on:
+      kafka:
+        condition: service_healthy
+      schema-registry:
+        condition: service_healthy
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS}
+      SCHEMA_REGISTRY_URL: ${SCHEMA_REGISTRY_URL}
+      CLICKSTREAM_TOPIC: ${CLICKSTREAM_TOPIC}
+      TRANSACTION_TOPIC: ${TRANSACTION_TOPIC}
+      GENERATOR_CLICKSTREAM_RATE: ${GENERATOR_CLICKSTREAM_RATE}
+      GENERATOR_TRANSACTION_RATE: ${GENERATOR_TRANSACTION_RATE}
+      GENERATOR_NUM_USERS: ${GENERATOR_NUM_USERS}
+      GENERATOR_MALFORMED_RATE: ${GENERATOR_MALFORMED_RATE}
+      GENERATOR_ANOMALY_INJECTION_RATE: ${GENERATOR_ANOMALY_INJECTION_RATE}
+    volumes:
+      - ./schemas:/app/schemas:ro
+    restart: unless-stopped
+
+  # ── Stream Processor ───────────────────────────────────────
+  processor:
+    build:
+      context: ./processor
+      dockerfile: Dockerfile
+    container_name: pipeline-processor
+    hostname: processor
+    depends_on:
+      kafka:
+        condition: service_healthy
+      schema-registry:
+        condition: service_healthy
+      mongodb:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS}
+      SCHEMA_REGISTRY_URL: ${SCHEMA_REGISTRY_URL}
+      CLICKSTREAM_TOPIC: ${CLICKSTREAM_TOPIC}
+      TRANSACTION_TOPIC: ${TRANSACTION_TOPIC}
+      DLQ_TOPIC: ${DLQ_TOPIC}
+      MONGO_URI: ${MONGO_URI}
+      MONGO_DATABASE: ${MONGO_DATABASE}
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT}
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_BUCKET_NAME: ${MINIO_BUCKET_NAME}
+      MINIO_USE_SSL: ${MINIO_USE_SSL}
+      PROCESSOR_CONSUMER_GROUP: ${PROCESSOR_CONSUMER_GROUP}
+      PROCESSOR_WATERMARK_LATENESS_SEC: ${PROCESSOR_WATERMARK_LATENESS_SEC}
+      PROCESSOR_PARQUET_FLUSH_SIZE: ${PROCESSOR_PARQUET_FLUSH_SIZE}
+      PROCESSOR_PARQUET_FLUSH_INTERVAL_SEC: ${PROCESSOR_PARQUET_FLUSH_INTERVAL_SEC}
+      PROCESSOR_MONGO_BATCH_SIZE: ${PROCESSOR_MONGO_BATCH_SIZE}
+      CLICKSTREAM_BOT_THRESHOLD: ${CLICKSTREAM_BOT_THRESHOLD}
+      CLICKSTREAM_BOT_WINDOW_SEC: ${CLICKSTREAM_BOT_WINDOW_SEC}
+      CLICKSTREAM_RAPID_CART_THRESHOLD: ${CLICKSTREAM_RAPID_CART_THRESHOLD}
+      CLICKSTREAM_RAPID_CART_WINDOW_SEC: ${CLICKSTREAM_RAPID_CART_WINDOW_SEC}
+      CLICKSTREAM_GEO_THRESHOLD: ${CLICKSTREAM_GEO_THRESHOLD}
+      CLICKSTREAM_GEO_WINDOW_SEC: ${CLICKSTREAM_GEO_WINDOW_SEC}
+      TRANSACTION_VELOCITY_THRESHOLD: ${TRANSACTION_VELOCITY_THRESHOLD}
+      TRANSACTION_VELOCITY_WINDOW_SEC: ${TRANSACTION_VELOCITY_WINDOW_SEC}
+      TRANSACTION_HIGH_VALUE_THRESHOLD: ${TRANSACTION_HIGH_VALUE_THRESHOLD}
+      TRANSACTION_GEO_THRESHOLD: ${TRANSACTION_GEO_THRESHOLD}
+      TRANSACTION_GEO_WINDOW_SEC: ${TRANSACTION_GEO_WINDOW_SEC}
+      TRANSACTION_ZSCORE_THRESHOLD: ${TRANSACTION_ZSCORE_THRESHOLD}
+      TRANSACTION_ZSCORE_WINDOW_SEC: ${TRANSACTION_ZSCORE_WINDOW_SEC}
+      TRANSACTION_UNUSUAL_HOUR_START: ${TRANSACTION_UNUSUAL_HOUR_START}
+      TRANSACTION_UNUSUAL_HOUR_END: ${TRANSACTION_UNUSUAL_HOUR_END}
+    volumes:
+      - ./schemas:/app/schemas:ro
+    restart: unless-stopped
+
+  # ── Streamlit Dashboard ────────────────────────────────────
+  dashboard:
+    build:
+      context: ./dashboard
+      dockerfile: Dockerfile
+    container_name: pipeline-dashboard
+    hostname: dashboard
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    ports:
+      - "8501:8501"
+    environment:
+      MONGO_URI: ${MONGO_URI}
+      MONGO_DATABASE: ${MONGO_DATABASE}
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT}
+      MINIO_EXTERNAL_ENDPOINT: ${MINIO_EXTERNAL_ENDPOINT}
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_BUCKET_NAME: ${MINIO_BUCKET_NAME}
+      MINIO_USE_SSL: ${MINIO_USE_SSL}
+      DASHBOARD_REFRESH_INTERVAL_SEC: ${DASHBOARD_REFRESH_INTERVAL_SEC}
+      DASHBOARD_MAX_EVENTS_DISPLAY: ${DASHBOARD_MAX_EVENTS_DISPLAY}
+    restart: unless-stopped
+
+# ── Volumes ──────────────────────────────────────────────────
+volumes:
+  zookeeper-data:
+  zookeeper-logs:
+  kafka-data:
+  mongo-data:
+  minio-data:
